@@ -1,0 +1,660 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Acceleration — Prototype</title>
+<style>
+  :root {
+    --bg: #0e1020;
+    --panel: #171a33;
+    --ink: #e8ecff;
+    --muted: #8892c8;
+    --accent: #7cf;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; height: 100%;
+    background: radial-gradient(1200px 800px at 30% 10%, #1a1f45 0%, var(--bg) 60%);
+    color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro", "Segoe UI", Roboto, sans-serif;
+    user-select: none;
+    -webkit-user-select: none;
+    overflow: hidden;
+  }
+  .app {
+    display: grid; grid-template-columns: 1fr auto 1fr;
+    gap: 20px; padding: 20px;
+    height: 100%;
+  }
+  .stage { display: flex; align-items: center; justify-content: center; }
+  canvas {
+    background: #0a0c1c;
+    border-radius: 14px;
+    box-shadow: 0 20px 60px rgba(0,0,0,.5), inset 0 0 0 1px #2a2f5a;
+    touch-action: none;
+  }
+  .panel {
+    background: var(--panel);
+    border-radius: 14px;
+    padding: 16px;
+    min-width: 220px;
+    box-shadow: 0 10px 30px rgba(0,0,0,.35), inset 0 0 0 1px #252a54;
+  }
+  .panel h1 { font-size: 18px; margin: 0 0 10px; letter-spacing: .5px; }
+  .panel h2 { font-size: 12px; color: var(--muted); margin: 14px 0 6px; text-transform: uppercase; letter-spacing: 1px; }
+  .row { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
+  .kbd {
+    background: #262b58; color: #cfd5ff; padding: 2px 7px;
+    border-radius: 6px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 12px;
+  }
+  .score { font-size: 28px; font-weight: 700; }
+  .chain { font-size: 14px; color: var(--accent); height: 16px; }
+  button {
+    background: #2a3070; color: var(--ink); border: none;
+    padding: 8px 12px; border-radius: 8px; cursor: pointer; font-size: 13px;
+  }
+  button:hover { background: #353c8a; }
+  .tag { color: var(--muted); font-size: 12px; line-height: 1.5; }
+  .legend { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+  .sym { text-align:center; padding: 6px 0; border-radius: 6px; font-size: 16px; }
+
+  .modal-backdrop {
+    position: fixed; inset: 0;
+    background: rgba(4,6,20,0.75);
+    display: flex; align-items: center; justify-content: center;
+    z-index: 100;
+    backdrop-filter: blur(6px);
+  }
+  .modal {
+    background: var(--panel);
+    color: var(--ink);
+    border-radius: 16px;
+    padding: 28px 32px;
+    max-width: 460px;
+    box-shadow: 0 30px 80px rgba(0,0,0,.6), inset 0 0 0 1px #2a2f5a;
+  }
+  .modal h2.title { font-size: 22px; margin: 0 0 6px; color: var(--accent); }
+  .modal p.sub { color: var(--muted); margin: 0 0 18px; font-size: 13px; }
+  .modal ol { padding-left: 20px; margin: 0 0 22px; line-height: 1.7; font-size: 14px; }
+  .modal ol li b { color: var(--accent); }
+  .modal .cta {
+    display: flex; justify-content: flex-end; gap: 8px;
+  }
+  .modal button.primary {
+    background: linear-gradient(90deg, #4a5bff, #7cf);
+    color: #0a0c1c; font-weight: 700;
+    padding: 10px 20px;
+    border-radius: 8px;
+    cursor: pointer; border: none;
+    font-size: 14px;
+  }
+  .modal button.primary:hover { filter: brightness(1.1); }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div id="tutorial" class="modal-backdrop">
+  <div class="modal">
+    <h2 class="title">Acceleration</h2>
+    <p class="sub">낙하 × 매치 × 방해공작이 결합된 복합 퍼즐</p>
+    <ol>
+      <li><b>A / D</b> 로 좌우 이동, <b>W</b> 회전, <b>S</b> 소프트드롭, <b>Space</b> 하드드롭</li>
+      <li>3~5칸 조합 블럭을 바닥에 쌓습니다.</li>
+      <li>마우스/터치로 <b>같은 문양 타일 3개 이상</b>을 인접하게 이어 드래그하면 소거됩니다.</li>
+      <li>많이 소거할수록 <b>방해 공작 게이지</b>가 차오릅니다.</li>
+    </ol>
+    <div class="cta">
+      <button class="primary" id="startBtn">시작</button>
+    </div>
+  </div>
+</div>
+
+<div class="app">
+  <div class="panel" style="justify-self:end; max-width: 260px;">
+    <h1>Acceleration</h1>
+    <div class="tag">낙하 블럭을 쌓고, <b>같은 문양 3개 이상</b>을 포인터로 이어 소거하세요. 연쇄가 터질수록 점수가 가속됩니다.</div>
+    <h2>조작</h2>
+    <div class="row"><span>좌/우 이동</span><span class="kbd">A D</span></div>
+    <div class="row"><span>회전</span><span class="kbd">W</span></div>
+    <div class="row"><span>소프트 드롭</span><span class="kbd">S</span></div>
+    <div class="row"><span>하드 드롭</span><span class="kbd">Space</span></div>
+    <div class="row"><span>일시정지</span><span class="kbd">P</span></div>
+    <h2>소거</h2>
+    <div class="tag">마우스/터치로 <b>인접(상하좌우)한 같은 문양</b>을 드래그해서 3개 이상 이으면 소거됩니다.</div>
+    <h2>문양</h2>
+    <div class="legend" id="legend"></div>
+    <div style="margin-top:14px" class="row">
+      <button id="restart">다시 시작</button>
+      <button id="pause">일시정지</button>
+    </div>
+  </div>
+
+  <div class="stage">
+    <canvas id="game" width="360" height="660"></canvas>
+  </div>
+
+  <div class="panel" style="justify-self:start; max-width: 260px;">
+    <h2>점수</h2>
+    <div class="score" id="score">0</div>
+    <div class="chain" id="chain">&nbsp;</div>
+    <h2>다음</h2>
+    <canvas id="next" width="180" height="110" style="background:#0a0c1c;border-radius:8px;"></canvas>
+    <h2>방해 공작 게이지</h2>
+    <div style="height:14px; background:#0a0c1c; border-radius:7px; overflow:hidden;">
+      <div id="gauge" style="height:100%; width:0%; background:linear-gradient(90deg,#7cf,#f7c);"></div>
+    </div>
+    <div class="tag" id="gaugeLabel" style="margin-top:6px;">연쇄 × 소거 타일 수 만큼 누적</div>
+    <h2>상태</h2>
+    <div class="tag" id="status">준비 완료</div>
+  </div>
+</div>
+
+<script>
+(() => {
+  // ---------- Config ----------
+  const COLS = 8;
+  const ROWS = 14;
+  const CELL = 40;
+  const SYMBOLS = ['▲', '●', '■', '◆', '★']; // 5 kinds
+  const COLORS  = ['#ff7070', '#6fd2ff', '#ffd36f', '#9cff8a', '#d79aff'];
+  const MATCH_MIN = 3;
+  const GRAV_MS_START = 700;
+  const GRAV_MS_MIN = 180;
+
+  // ---------- Elements ----------
+  const cvs = document.getElementById('game');
+  const ctx = cvs.getContext('2d');
+  cvs.width = COLS * CELL; cvs.height = ROWS * CELL;
+  const nextCvs = document.getElementById('next');
+  const nctx = nextCvs.getContext('2d');
+  const scoreEl = document.getElementById('score');
+  const chainEl = document.getElementById('chain');
+  const statusEl = document.getElementById('status');
+  const gaugeEl = document.getElementById('gauge');
+  const legendEl = document.getElementById('legend');
+
+  SYMBOLS.forEach((s, i) => {
+    const d = document.createElement('div');
+    d.className = 'sym';
+    d.style.background = COLORS[i] + '22';
+    d.style.color = COLORS[i];
+    d.textContent = s;
+    legendEl.appendChild(d);
+  });
+
+  // ---------- State ----------
+  // board[r][c] = null | { sym: index }
+  let board;
+  let piece; // {cells:[{dr,dc,sym}], r, c, rot}
+  let nextPiece;
+  let score = 0;
+  let gauge = 0;
+  let gravityMs = GRAV_MS_START;
+  let lastDrop = 0;
+  let paused = false;
+  let gameOver = false;
+  let pieceCount = 0;
+
+  // Drag path for clearing
+  let dragging = false;
+  let path = []; // [{r,c}]
+  let pathSym = null;
+
+  // Animations
+  let clearingAnim = null; // {cells:Set, startedAt}
+  let animLock = false;
+
+  function emptyBoard() {
+    return Array.from({length: ROWS}, () => Array(COLS).fill(null));
+  }
+
+  function randInt(n) { return Math.floor(Math.random() * n); }
+
+  // Generate a random polyomino of size 3-5, in a 4x4 local grid
+  function genPiece() {
+    const size = 3 + randInt(3); // 3..5
+    // random walk to form connected cells
+    const taken = new Set();
+    const key = (r,c) => r + ',' + c;
+    let r = 2, c = 2;
+    taken.add(key(r,c));
+    const cells = [{dr:r, dc:c}];
+    while (cells.length < size) {
+      const pick = cells[randInt(cells.length)];
+      const d = [[1,0],[-1,0],[0,1],[0,-1]][randInt(4)];
+      const nr = pick.dr + d[0], nc = pick.dc + d[1];
+      if (nr < 0 || nr > 4 || nc < 0 || nc > 4) continue;
+      if (taken.has(key(nr,nc))) continue;
+      taken.add(key(nr,nc));
+      cells.push({dr:nr, dc:nc});
+    }
+    // normalize to (0..) top-left
+    const minR = Math.min(...cells.map(x=>x.dr));
+    const minC = Math.min(...cells.map(x=>x.dc));
+    cells.forEach(x => { x.dr -= minR; x.dc -= minC; });
+    // assign random symbols per cell (mix)
+    cells.forEach(x => { x.sym = randInt(SYMBOLS.length); });
+    return {
+      cells,
+      r: 0,
+      c: Math.floor((COLS - 3) / 2),
+      rot: 0,
+    };
+  }
+
+  function rotatedCells(p) {
+    // rotate 90deg clockwise: (dr, dc) -> (dc, maxR - dr)
+    const maxR = Math.max(...p.cells.map(x=>x.dr));
+    return p.cells.map(x => ({ dr: x.dc, dc: maxR - x.dr, sym: x.sym }));
+  }
+
+  function cellsOf(p) {
+    let cs = p.cells.map(x => ({...x}));
+    for (let i=0;i<p.rot;i++) {
+      const maxR = Math.max(...cs.map(x=>x.dr));
+      cs = cs.map(x => ({ dr: x.dc, dc: maxR - x.dr, sym: x.sym }));
+    }
+    return cs;
+  }
+
+  function collides(p, dr=0, dc=0, rotDelta=0) {
+    const test = {...p, rot: (p.rot + rotDelta + 4) % 4};
+    const cs = cellsOf(test);
+    for (const cell of cs) {
+      const rr = p.r + cell.dr + dr;
+      const cc = p.c + cell.dc + dc;
+      if (cc < 0 || cc >= COLS || rr >= ROWS) return true;
+      if (rr < 0) continue;
+      if (board[rr][cc]) return true;
+    }
+    return false;
+  }
+
+  function lockPiece() {
+    const cs = cellsOf(piece);
+    for (const cell of cs) {
+      const rr = piece.r + cell.dr;
+      const cc = piece.c + cell.dc;
+      if (rr < 0) { gameOver = true; break; }
+      board[rr][cc] = { sym: cell.sym };
+    }
+    piece = null;
+    applyGravity();
+  }
+
+  function applyGravity() {
+    // let floating tiles fall (for after clears)
+    for (let c = 0; c < COLS; c++) {
+      let write = ROWS - 1;
+      for (let r = ROWS - 1; r >= 0; r--) {
+        if (board[r][c]) {
+          const v = board[r][c];
+          board[r][c] = null;
+          board[write][c] = v;
+          write--;
+        }
+      }
+    }
+  }
+
+  function spawn() {
+    piece = nextPiece || genPiece();
+    nextPiece = genPiece();
+    pieceCount++;
+    gravityMs = Math.max(GRAV_MS_MIN, GRAV_MS_START - pieceCount * 6);
+    if (collides(piece)) { gameOver = true; }
+  }
+
+  // ---------- Drag path validation ----------
+  function tryExtendPath(r, c) {
+    if (r < 0 || r >= ROWS || c < 0 || c >= COLS) return;
+    const tile = board[r][c];
+    if (!tile) return;
+    if (path.length === 0) {
+      pathSym = tile.sym;
+      path.push({r,c});
+      return;
+    }
+    if (tile.sym !== pathSym) return;
+    // already in path: allow backtrack by one
+    const idx = path.findIndex(p => p.r===r && p.c===c);
+    if (idx !== -1) {
+      if (idx === path.length - 2) path.pop();
+      return;
+    }
+    const last = path[path.length - 1];
+    if (Math.abs(last.r - r) + Math.abs(last.c - c) !== 1) return;
+    path.push({r,c});
+  }
+
+  function commitPath() {
+    if (path.length >= MATCH_MIN) {
+      clearingAnim = { cells: new Set(path.map(p => p.r + ',' + p.c)), startedAt: performance.now() };
+      animLock = true;
+    }
+    path = [];
+    pathSym = null;
+    dragging = false;
+  }
+
+  function resolveClear() {
+    if (!clearingAnim) return;
+    const n = clearingAnim.cells.size;
+    // chain detection via cascading: after removing, apply gravity, then look for any connected same-symbol clusters >=3; these auto-clear as combo
+    for (const k of clearingAnim.cells) {
+      const [r,c] = k.split(',').map(Number);
+      board[r][c] = null;
+    }
+    applyGravity();
+    const chain = 1;
+    const totalCleared = n;
+    const gain = totalCleared * 10 * chain;
+    score += gain;
+    gauge = Math.min(100, gauge + totalCleared * chain * 2);
+    scoreEl.textContent = score;
+    gaugeEl.style.width = gauge + '%';
+    if (chain > 1) {
+      chainEl.textContent = `${chain} CHAIN! +${gain}`;
+      setTimeout(() => { if (chainEl.textContent.startsWith(chain + ' ')) chainEl.innerHTML = '&nbsp;'; }, 1200);
+    } else {
+      chainEl.textContent = `+${gain}`;
+      setTimeout(() => { chainEl.innerHTML = '&nbsp;'; }, 700);
+    }
+    if (gauge >= 100) {
+      statusEl.textContent = '방해 공작 발사! (시뮬레이션)';
+      gauge = 0;
+      gaugeEl.style.width = '0%';
+    }
+    clearingAnim = null;
+    animLock = false;
+  }
+
+  function findAutoClusters() {
+    const seen = Array.from({length:ROWS}, () => Array(COLS).fill(false));
+    const result = new Set();
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        if (!board[r][c] || seen[r][c]) continue;
+        const sym = board[r][c].sym;
+        const stack = [[r,c]];
+        const comp = [];
+        seen[r][c] = true;
+        while (stack.length) {
+          const [cr, cc] = stack.pop();
+          comp.push([cr,cc]);
+          for (const [dr,dc] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+            const nr = cr+dr, nc = cc+dc;
+            if (nr<0||nr>=ROWS||nc<0||nc>=COLS) continue;
+            if (seen[nr][nc]) continue;
+            if (!board[nr][nc]) continue;
+            if (board[nr][nc].sym !== sym) continue;
+            seen[nr][nc] = true;
+            stack.push([nr,nc]);
+          }
+        }
+        if (comp.length >= MATCH_MIN) {
+          for (const [cr,cc] of comp) result.add(cr+','+cc);
+        }
+      }
+    }
+    return result;
+  }
+
+  // ---------- Input: keyboard ----------
+  window.addEventListener('keydown', e => {
+    if (gameOver || animLock || !piece) return;
+    if (paused && e.key.toLowerCase() !== 'p') return;
+    const k = e.key.toLowerCase();
+    switch (k) {
+      case 'a': if (!collides(piece, 0, -1)) piece.c--; break;
+      case 'd': if (!collides(piece, 0, 1)) piece.c++; break;
+      case 's': if (!collides(piece, 1, 0)) piece.r++; break;
+      case 'w':
+        if (!collides(piece, 0, 0, 1)) piece.rot = (piece.rot+1)%4;
+        else if (!collides(piece, 0, -1, 1)) { piece.c--; piece.rot = (piece.rot+1)%4; }
+        else if (!collides(piece, 0, 1, 1))  { piece.c++; piece.rot = (piece.rot+1)%4; }
+        break;
+      case ' ':
+        while (!collides(piece, 1, 0)) piece.r++;
+        lockPiece();
+        if (!gameOver) spawn();
+        e.preventDefault();
+        break;
+      case 'p':
+        paused = !paused;
+        statusEl.textContent = paused ? '일시정지' : '진행중';
+        break;
+    }
+  });
+
+  // ---------- Input: pointer (drag to match) ----------
+  function pointerToCell(e) {
+    const rect = cvs.getBoundingClientRect();
+    const x = (e.clientX - rect.left) * (cvs.width / rect.width);
+    const y = (e.clientY - rect.top) * (cvs.height / rect.height);
+    return { r: Math.floor(y / CELL), c: Math.floor(x / CELL) };
+  }
+  cvs.addEventListener('pointerdown', e => {
+    if (animLock || gameOver || paused) return;
+    dragging = true;
+    path = []; pathSym = null;
+    const {r,c} = pointerToCell(e);
+    tryExtendPath(r,c);
+    cvs.setPointerCapture(e.pointerId);
+  });
+  cvs.addEventListener('pointermove', e => {
+    if (!dragging) return;
+    const {r,c} = pointerToCell(e);
+    tryExtendPath(r,c);
+  });
+  cvs.addEventListener('pointerup', e => {
+    if (!dragging) return;
+    commitPath();
+  });
+  cvs.addEventListener('pointercancel', () => { path=[]; pathSym=null; dragging=false; });
+
+  // ---------- Draw ----------
+  function drawTile(x, y, symIdx, scale=1, alpha=1) {
+    const pad = 3;
+    const s = CELL * scale;
+    const ox = x + (CELL - s)/2 + pad;
+    const oy = y + (CELL - s)/2 + pad;
+    const w = s - pad*2;
+    ctx.globalAlpha = alpha;
+    // bg
+    ctx.fillStyle = COLORS[symIdx] + '33';
+    roundRect(ctx, ox, oy, w, w, 6, true, false);
+    // border
+    ctx.strokeStyle = COLORS[symIdx];
+    ctx.lineWidth = 2;
+    roundRect(ctx, ox, oy, w, w, 6, false, true);
+    // symbol
+    ctx.fillStyle = COLORS[symIdx];
+    ctx.font = `bold ${Math.floor(w*0.65)}px -apple-system, Segoe UI, sans-serif`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(SYMBOLS[symIdx], ox + w/2, oy + w/2 + 1);
+    ctx.globalAlpha = 1;
+  }
+
+  function roundRect(c, x, y, w, h, r, fill, stroke) {
+    c.beginPath();
+    c.moveTo(x+r, y);
+    c.arcTo(x+w, y, x+w, y+h, r);
+    c.arcTo(x+w, y+h, x, y+h, r);
+    c.arcTo(x, y+h, x, y, r);
+    c.arcTo(x, y, x+w, y, r);
+    c.closePath();
+    if (fill) c.fill();
+    if (stroke) c.stroke();
+  }
+
+  function draw() {
+    ctx.clearRect(0,0,cvs.width, cvs.height);
+    // grid
+    ctx.strokeStyle = '#1b2044';
+    ctx.lineWidth = 1;
+    for (let r=0;r<=ROWS;r++){ ctx.beginPath(); ctx.moveTo(0,r*CELL); ctx.lineTo(cvs.width, r*CELL); ctx.stroke(); }
+    for (let c=0;c<=COLS;c++){ ctx.beginPath(); ctx.moveTo(c*CELL,0); ctx.lineTo(c*CELL, cvs.height); ctx.stroke(); }
+    // locked tiles
+    for (let r=0;r<ROWS;r++) for (let c=0;c<COLS;c++){
+      const t = board[r][c];
+      if (!t) continue;
+      let alpha = 1;
+      if (clearingAnim && clearingAnim.cells.has(r+','+c)) {
+        const p = Math.min(1, (performance.now() - clearingAnim.startedAt)/260);
+        alpha = 1 - p;
+        drawTile(c*CELL, r*CELL, t.sym, 1 + p*0.4, alpha);
+        continue;
+      }
+      drawTile(c*CELL, r*CELL, t.sym);
+    }
+    // active piece
+    if (piece) {
+      const cs = cellsOf(piece);
+      for (const cell of cs) {
+        const rr = piece.r + cell.dr;
+        const cc = piece.c + cell.dc;
+        if (rr < 0) continue;
+        drawTile(cc*CELL, rr*CELL, cell.sym);
+      }
+      // ghost
+      let gr = 0;
+      while (!collides(piece, gr+1, 0)) gr++;
+      ctx.globalAlpha = 0.1;
+      for (const cell of cs) {
+        const rr = piece.r + cell.dr + gr;
+        const cc = piece.c + cell.dc;
+        if (rr < 0) continue;
+        drawTile(cc*CELL, rr*CELL, cell.sym);
+      }
+      ctx.globalAlpha = 1;
+    }
+    // drag path
+    if (path.length) {
+      ctx.strokeStyle = COLORS[pathSym];
+      ctx.lineWidth = 6;
+      ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      ctx.beginPath();
+      path.forEach((p,i) => {
+        const x = p.c*CELL + CELL/2, y = p.r*CELL + CELL/2;
+        if (i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y);
+      });
+      ctx.stroke();
+      // highlight ends
+      for (const p of path) {
+        ctx.fillStyle = COLORS[pathSym] + '55';
+        ctx.fillRect(p.c*CELL+2, p.r*CELL+2, CELL-4, CELL-4);
+      }
+      // count badge
+      const last = path[path.length-1];
+      ctx.fillStyle = '#000c';
+      ctx.fillRect(last.c*CELL+CELL-20, last.r*CELL+2, 18, 18);
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold 12px sans-serif';
+      ctx.textAlign='center'; ctx.textBaseline='middle';
+      ctx.fillText(path.length, last.c*CELL+CELL-11, last.r*CELL+12);
+    }
+    // game over overlay
+    if (gameOver) {
+      ctx.fillStyle = '#000a';
+      ctx.fillRect(0,0,cvs.width,cvs.height);
+      ctx.fillStyle = '#fff';
+      ctx.textAlign='center'; ctx.textBaseline='middle';
+      ctx.font = 'bold 28px sans-serif';
+      ctx.fillText('GAME OVER', cvs.width/2, cvs.height/2 - 14);
+      ctx.font = '14px sans-serif';
+      ctx.fillText('다시 시작 버튼을 누르세요', cvs.width/2, cvs.height/2 + 16);
+    }
+    if (paused && !gameOver) {
+      ctx.fillStyle = '#0008';
+      ctx.fillRect(0,0,cvs.width,cvs.height);
+      ctx.fillStyle = '#fff';
+      ctx.textAlign='center'; ctx.textBaseline='middle';
+      ctx.font = 'bold 24px sans-serif';
+      ctx.fillText('PAUSED', cvs.width/2, cvs.height/2);
+    }
+
+    // next preview
+    nctx.clearRect(0,0,nextCvs.width, nextCvs.height);
+    if (nextPiece) {
+      const cs = cellsOf(nextPiece);
+      const minR = Math.min(...cs.map(x=>x.dr));
+      const maxR = Math.max(...cs.map(x=>x.dr));
+      const minC = Math.min(...cs.map(x=>x.dc));
+      const maxC = Math.max(...cs.map(x=>x.dc));
+      const cellSize = 22;
+      const w = (maxC-minC+1)*cellSize;
+      const h = (maxR-minR+1)*cellSize;
+      const ox = (nextCvs.width - w)/2;
+      const oy = (nextCvs.height - h)/2;
+      for (const cell of cs) {
+        const x = ox + (cell.dc - minC)*cellSize;
+        const y = oy + (cell.dr - minR)*cellSize;
+        nctx.fillStyle = COLORS[cell.sym] + '44';
+        nctx.fillRect(x+1,y+1,cellSize-2,cellSize-2);
+        nctx.strokeStyle = COLORS[cell.sym];
+        nctx.strokeRect(x+1,y+1,cellSize-2,cellSize-2);
+        nctx.fillStyle = COLORS[cell.sym];
+        nctx.font = 'bold 13px sans-serif';
+        nctx.textAlign='center'; nctx.textBaseline='middle';
+        nctx.fillText(SYMBOLS[cell.sym], x+cellSize/2, y+cellSize/2+1);
+      }
+    }
+  }
+
+  // ---------- Main loop ----------
+  function loop(ts) {
+    if (!paused && !gameOver) {
+      if (clearingAnim) {
+        if (ts - clearingAnim.startedAt > 260) resolveClear();
+      } else if (piece) {
+        if (ts - lastDrop > gravityMs) {
+          if (!collides(piece, 1, 0)) piece.r++;
+          else { lockPiece(); if (!gameOver) spawn(); }
+          lastDrop = ts;
+        }
+      } else {
+        spawn();
+      }
+    }
+    draw();
+    requestAnimationFrame(loop);
+  }
+
+  function reset() {
+    board = emptyBoard();
+    score = 0; gauge = 0; pieceCount = 0;
+    scoreEl.textContent = 0;
+    gaugeEl.style.width = '0%';
+    chainEl.innerHTML = '&nbsp;';
+    statusEl.textContent = '진행중';
+    gameOver = false; paused = true;
+    piece = null; nextPiece = genPiece();
+    clearingAnim = null; animLock = false;
+    path = []; pathSym = null; dragging = false;
+    lastDrop = performance.now();
+  }
+
+  document.getElementById('restart').addEventListener('click', reset);
+  document.getElementById('pause').addEventListener('click', () => {
+    if (gameOver) return;
+    paused = !paused;
+    statusEl.textContent = paused ? '일시정지' : '진행중';
+  });
+
+  document.getElementById('startBtn').addEventListener('click', () => {
+    document.getElementById('tutorial').classList.add('hidden');
+    paused = false;
+    statusEl.textContent = '진행중';
+    lastDrop = performance.now();
+  });
+
+  reset();
+  statusEl.textContent = '튜토리얼 보는 중';
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
